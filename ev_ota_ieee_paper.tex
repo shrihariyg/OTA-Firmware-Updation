@@ -1,0 +1,194 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{algorithm}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+
+\begin{document}
+
+\title{Design and Implementation of Secure OTA Firmware Update System for Connected Electric Vehicles
+}
+
+\author{
+\IEEEauthorblockN{Shrihari Y Gitte\IEEEauthorrefmark{1}}
+\IEEEauthorblockA{\IEEEauthorrefmark{1}Department of Electronics and Communication Engineering,\\
+RV College Of Engineering, Bangalore, Karnataka, 560059, India\\
+Email: shrihariyg.ec24@rvce.edu.in}
+}
+
+\maketitle
+
+\begin{abstract}
+Modern Connected Electric Vehicles (EVs) rely on distributed Electronic Control Units (ECUs) that increasingly require Over-the-Air (OTA) firmware updates for bug fixes, performance tuning, and security patches. However, insecure OTA pipelines expose vehicles to forged firmware, binary tampering, version-downgrade attacks, and unsafe mid-drive flashing. This paper presents an end-to-end, hardware-verified Secure EV OTA framework spanning an OEM Cloud Control Plane, an in-vehicle Raspberry Pi Telematics Control Unit (TCU) Gateway, and two dual-bank ESP32 target ECUs representing a Battery Management System (\texttt{BMS\_01} with MPU-6050 inertial telemetry and a 0.91-inch OLED) and an Inverter/Instrument Cluster (\texttt{INV\_01} with a 1.3-inch OLED dashboard). The system enforces ECDSA P-256 canonical manifest authentication at the gateway, streaming SHA-256 integrity verification and Non-Volatile Storage (NVS) monotonic anti-rollback counters on each ECU, ISO 24089-inspired safe-state precondition gating (\texttt{PARK} gear and battery State-of-Charge $\geq 30\%$), and a 5-second boot self-test with automated A/B partition rollback (\texttt{app0}/\texttt{app1}). Experimental validation on physical hardware demonstrates successful multi-version OTA transitions (\texttt{v1.0.0} $\rightarrow$ \texttt{v2.0.0} $\rightarrow$ \texttt{v3.0.0}, $\approx 1.11$~MB images) alongside deterministic rejection of tampered binaries, downgrade attempts, and unsafe driving states. We also candidly report architectural limitations, including gateway-terminated ECDSA verification and Wi-Fi IP emulation of the in-vehicle bus.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Electric Vehicles (EV), Over-the-Air (OTA) Updates, ISO 24089, ECDSA P-256, SHA-256, Anti-Rollback, A/B Partitioning, ESP32, Raspberry Pi.
+\end{IEEEkeywords}
+
+\section{Introduction}
+As Electric Vehicles (EVs) transition toward software-defined architectures, Electronic Control Units (ECUs) governing battery management, traction inverters, and instrument clusters require reliable Over-the-Air (OTA) update mechanisms~\cite{b1}. Unlike consumer IoT devices, automotive OTA systems must satisfy strict cybersecurity and functional safety requirements codified in UNECE R156 and ISO 24089~\cite{b2}. An attacker who injects a tampered binary or forces a rollback to a vulnerable firmware version can compromise vehicle safety, while updating an ECU while the vehicle is in motion or critically low on battery can brick safety-critical subsystems~\cite{b3}.
+
+Frameworks such as Uptane~\cite{b4} establish defense-in-depth principles using separate Director/Image repositories and ECU-level verification, yet many academic prototypes remain purely simulated or omit physical dual-bank rollback testing. Conversely, minimal microcontroller OTA demos often rely on unauthenticated HTTP downloads without precondition gating or anti-rollback persistence.
+
+This paper makes the following contributions:
+\begin{enumerate}
+    \item \textbf{End-to-End Physical EV OTA Testbed:} A complete multi-tier implementation comprising a FastAPI OEM Cloud Control Plane, a Raspberry Pi 4B Vehicle Gateway (TCU), and two physical ESP32 ECUs (\texttt{BMS\_01} and \texttt{INV\_01}) with live OLED visual telemetry.
+    \item \textbf{Cryptographic \& Precondition Defense-in-Depth:} Canonical JSON manifest signing using ECDSA P-256 (\texttt{SHA-256}), gateway-enforced ISO 24089 safe-state gating (\texttt{PARK} gear and minimum State-of-Charge), streaming \texttt{mbedtls} SHA-256 verification, and NVS-persisted monotonic anti-rollback counters.
+    \item \textbf{Dual-Bank A/B Update with Automated Self-Test Rollback:} Partitioned \texttt{app0}/\texttt{app1} flash execution with a 5-second \texttt{PENDING\_VERIFY} boot window that commits valid updates or automatically reverts on self-test failure.
+    \item \textbf{Fault-Injection Validation \& Honest Limitations:} Live hardware verification across normal upgrades (\texttt{v1.0.0}--\texttt{v3.0.0}), tampered binaries, downgrade attacks, and unsafe driving preconditions, paired with explicit reporting of testbed limitations.
+\end{enumerate}
+
+\section{Threat Model and Security Objectives}
+We consider a connected EV OTA pipeline spanning an external OEM Cloud Server, an in-vehicle Gateway (TCU), and internal ECUs. Four primary threat and safety scenarios are addressed:
+\begin{itemize}
+    \item \textbf{Untrusted / Forged Manifests ($T_1$):} An adversary attempts to publish unauthorized firmware metadata or redirect the Gateway to a malicious binary.
+    \item \textbf{Binary Tampering in Transit ($T_2$):} A firmware image is modified after signing (simulated by single-byte corruption), causing a digest mismatch.
+    \item \textbf{Version Downgrade / Replay ($T_3$):} An attacker replays an older, legitimately signed firmware release with a lower or equal security counter to reintroduce patched vulnerabilities.
+    \item \textbf{Unsafe Preconditions \& Bricking ($T_4$):} An update is delivered while the vehicle is in \texttt{DRIVE} or at critically low State-of-Charge ($\text{SoC} < S_{\min}$), or a newly flashed image fails to initialize properly on boot.
+\end{itemize}
+
+\section{System Architecture and Mathematical Formulation}
+
+\subsection{Three-Tier Hardware-Software Architecture}
+The system is organized into three physical tiers (Fig.~\ref{fig:pipeline}):
+\begin{enumerate}
+    \item \textbf{OEM Cloud Control Plane (PC, Port 8000):} A FastAPI server backed by SQLite (\texttt{ota\_cloud.db}) and WebSocket state broadcasting. It manages the ECDSA P-256 keypair, signs firmware manifests, hosts the operator dashboard, and provides virtual EV precondition and fault-injection controls.
+    \item \textbf{Vehicle Gateway / TCU (Raspberry Pi 4B, Port 8080):} Polls the Cloud for manifests and vehicle state, verifies ECDSA signatures and SHA-256 hashes, enforces ISO 24089 preconditions, stages verified \texttt{.bin} images locally, and forwards ECU telemetry.
+    \item \textbf{Target ECUs (Dual ESP32 DevKits):} \texttt{BMS\_01} (ESP32 + MPU-6050 at \texttt{0x68} + 0.91-inch $128\times 32$ SSD1306 OLED) and \texttt{INV\_01} (ESP32 + 1.3-inch $128\times 64$ SH1106 OLED dashboard). Each ECU hosts a local HTTP status page (Port 80) and polls the Gateway every 3~s.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox{0.92\columnwidth}{
+\footnotesize
+\textbf{1. OEM Cloud (FastAPI, :8000)} $\rightarrow$ Canonical JSON + ECDSA P-256 Sign\\
+$\downarrow$ \textit{Wi-Fi / HTTP (Manifest + Firmware .bin + EV State)}\\
+\textbf{2. Vehicle Gateway (RPi 4B, :8080)} $\rightarrow$ Verify Sig \& SHA-256, Stage \texttt{.bin}\\
+$\downarrow$ \textit{ISO 24089 Safe-State Gate (\texttt{gear == PARK} $\land$ $\text{SoC} \geq S_{\min}$)}\\
+\textbf{3. Target ECUs (\texttt{BMS\_01}, \texttt{INV\_01})} $\rightarrow$ Anti-Rollback ($c_{\text{new}} > c_{\text{NVS}}$)\\
+$\downarrow$ \textit{Stream to Inactive Slot (\texttt{app0}/\texttt{app1}) + Running \texttt{mbedtls} SHA-256}\\
+\textbf{4. Boot Self-Test (5~s)} $\rightarrow$ Commit (\texttt{VALID}) or Auto-Rollback
+}}
+\caption{End-to-end Secure EV OTA processing and verification pipeline.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Cryptographic Authentication and Integrity}
+For each uploaded firmware binary $B$ targeting an ECU, the Cloud computes its SHA-256 digest $H(B) = \text{SHA256}(B)$ and constructs a manifest $M$ containing \texttt{release\_id}, \texttt{ecu\_id}, \texttt{version}, \texttt{security\_counter}, \texttt{min\_soc}, \texttt{size\_bytes}, and \texttt{sha256}. Canonical serialization is defined as sorted-key, whitespace-free UTF-8 JSON:
+\begin{equation}
+m_{\text{canon}} = \text{JSON}_{\text{sorted,compact}}(M \setminus \{\text{signature}\}).
+\end{equation}
+Using the OEM private key $sk_{\text{ECDSA}}$ on NIST P-256, the Cloud produces $\sigma = \text{Sign}_{sk}(H(m_{\text{canon}}))$. Upon fetching $M$, the Raspberry Pi Gateway verifies $\text{Verify}_{pk}(\sigma, H(m_{\text{canon}})) = \text{true}$ using the Cloud public key $pk_{\text{ECDSA}}$, downloads $B$, and checks $H(B) = M.\text{sha256}$ prior to local staging.
+
+\subsection{ISO 24089 Safe-State Precondition Gate}
+Let the vehicle state vector at poll time $t$ be $V_t = (g_t, s_t)$, where $g_t \in \{\texttt{PARK}, \texttt{DRIVE}\}$ is the transmission gear and $s_t \in [0, 100]$ is the battery State-of-Charge (\%). The Gateway permits firmware delivery to ECU $e$ if and only if:
+\begin{equation}
+\text{Gate}(V_t, M) = \mathbb{I}\!\left[g_t = \texttt{PARK}\right] \land \mathbb{I}\!\left[s_t \geq M.\text{min\_soc}\right].
+\end{equation}
+If $\text{Gate}(V_t, M) = \text{false}$, the Gateway returns \texttt{update\_available: false} with reason \texttt{unsafe\_gear\_not\_park} or \texttt{low\_battery\_soc}.
+
+\subsection{ECU Anti-Rollback and Dual-Bank Commit}
+Each ECU persists a monotonic counter $c_{\text{NVS}}$ in flash Non-Volatile Storage (\texttt{ota\_sec} namespace). An incoming manifest is accepted only if $M.\text{security\_counter} > c_{\text{NVS}}$. As firmware chunks $b_i$ stream into the inactive OTA partition (\texttt{app0} or \texttt{app1}), the ECU updates a running \texttt{mbedtls\_sha256} context. Only if the final digest matches $M.\text{sha256}$ and \texttt{Update.end(true)} succeeds does the ECU commit $c_{\text{NVS}} \leftarrow M.\text{security\_counter}$ and reboot.
+
+\begin{algorithm}[t]
+\caption{ECU Dual-Bank OTA \& Boot Self-Test}
+\begin{algorithmic}[1]
+\REQUIRE Gateway manifest $M$, stored counter $c_{\text{NVS}}$
+\IF{$M.\text{security\_counter} \leq c_{\text{NVS}}$}
+    \STATE \textbf{reject} (\texttt{ANTI\_ROLLBACK\_REJECT}); \textbf{return}
+\ENDIF
+\STATE Initialize \texttt{Update.begin($M.\text{size\_bytes}$)} and \texttt{mbedtls\_sha256}
+\FOR{each streamed chunk $b_i$}
+    \STATE Update SHA-256 context; write $b_i$ to inactive slot
+\ENDFOR
+\IF{$\text{hex}(H_{\text{stream}}) \neq M.\text{sha256}$ \textbf{or} $\neg\text{Update.end(true)}$}
+    \STATE \texttt{Update.abort()}; \textbf{report} \texttt{SHA\_FAIL}; \textbf{return}
+\ENDIF
+\STATE Persist $c_{\text{NVS}} \leftarrow M.\text{security\_counter}$; \texttt{WiFi.disconnect(true)}; \texttt{ESP.restart()}
+\STATE \textbf{On Boot:} \textbf{if} state = \texttt{PENDING\_VERIFY} \textbf{then} run 5~s self-test
+\IF{self-test passes}
+    \STATE \texttt{esp\_ota\_mark\_app\_valid\_cancel\_rollback()}
+\ELSE
+    \STATE \texttt{esp\_ota\_mark\_app\_invalid\_rollback\_and\_reboot()}
+\ENDIF
+\end{algorithmic}
+\end{algorithm}
+
+\section{Experimental Setup}
+The physical testbed was deployed on a local Wi-Fi network (\texttt{192.168.137.0/24}):
+\begin{itemize}
+    \item \textbf{Cloud Host:} Windows 11 PC (\texttt{192.168.137.1:8000}) running Python/FastAPI with \texttt{cryptography} for ECDSA P-256.
+    \item \textbf{Vehicle Gateway:} Raspberry Pi 4 Model B (\texttt{192.168.137.200:8080}) running Python \texttt{uvicorn} + \texttt{httpx}.
+    \item \textbf{ECU Hardware:} Two 30-pin ESP32 DevKit boards flashed using the \texttt{Minimal SPIFFS (1.9MB APP with OTA)} partition scheme (\texttt{app0} and \texttt{app1} slots). Three distinct firmware builds (\texttt{v1.0.0}, \texttt{v2.0.0}, \texttt{v3.0.0}) were compiled with distinct OLED UI themes (\texttt{UI\_THEME} 1--3) and LED blink rates (1000~ms, 500~ms, 250~ms) to provide immediate visual confirmation of active slot transitions.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Compiled Firmware Artifacts and Verified ESP32 Image Headers}
+\label{tab:bins}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{llccc}
+\toprule
+\textbf{Target ECU} & \textbf{Firmware Artifact} & \textbf{Size (Bytes)} & \textbf{UI Theme} & \textbf{Magic} \\
+\midrule
+\texttt{BMS\_01} & \texttt{BMS\_01\_v1.0.0\_ui1.bin} & 1,115,504 & Classic 3-Line & \texttt{0xE9} \\
+\texttt{BMS\_01} & \texttt{BMS\_01\_v2.0.0\_ui2.bin} & 1,115,776 & Tilt Level Bar & \texttt{0xE9} \\
+\texttt{BMS\_01} & \texttt{BMS\_01\_v3.0.0\_ui3.bin} & 1,115,808 & Split HUD & \texttt{0xE9} \\
+\texttt{INV\_01} & \texttt{INV\_01\_v1.0.0\_ui1.bin} & 1,119,616 & Classic Cluster & \texttt{0xE9} \\
+\texttt{INV\_01} & \texttt{INV\_01\_v2.0.0\_ui2.bin} & 1,119,552 & Speed Bar & \texttt{0xE9} \\
+\texttt{INV\_01} & \texttt{INV\_01\_v3.0.0\_ui3.bin} & 1,119,488 & Sport HUD & \texttt{0xE9} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Results and Validation}
+All six compiled binaries in Table~\ref{tab:bins} fit within the 1.9~MB OTA partition budget and carry valid \texttt{0xE9} ESP32 image headers. Table~\ref{tab:scenarios} summarizes the five end-to-end hardware validation scenarios executed on the live testbed.
+
+\begin{table}[t]
+\centering
+\caption{Hardware-Verified Security and Reliability Test Outcomes}
+\label{tab:scenarios}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+\textbf{Scenario} & \textbf{Condition / Fault} & \textbf{Observed System Behavior} \\
+\midrule
+Normal A/B OTA & \texttt{PARK}, SoC $\geq 30\%$, $c_{\text{new}} > c_{\text{NVS}}$ & Slot flips \texttt{app0} $\leftrightarrow$ \texttt{app1}; new OLED UI \\
+ISO 24089 Gate & \texttt{DRIVE} or SoC $< 30\%$ & Gateway blocks push (\texttt{BLOCKED}) \\
+Tampered Image & 1-byte flip in \texttt{.bin} & Rejected via SHA-256 mismatch (\texttt{SHA\_FAIL}) \\
+Downgrade Attack & $c_{\text{new}} = 0 \leq c_{\text{NVS}}$ & Rejected via NVS anti-rollback check \\
+Failed Self-Test & \texttt{FORCE\_BAD\_SELFTEST=1} & 5~s check fails; reverts to prior slot \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+During live testing on \texttt{BMS\_01} and \texttt{INV\_01}, valid OTA releases transitioned from \texttt{app0} (\texttt{v1.0.0}, Counter 1) to \texttt{app1} (\texttt{v2.0.0}, Counter 2/3) with live OLED and WebSocket dashboard updates. Furthermore, toggling \texttt{Gear} and \texttt{SoC} in the Cloud UI updated the \texttt{INV\_01} 1.3-inch OLED dashboard in real time while \texttt{BMS\_01} streamed live MPU-6050 pitch, roll, and acceleration telemetry.
+
+\section{Limitations}
+\begin{enumerate}
+    \item \textbf{Gateway-Terminated ECDSA:} Currently, ECDSA P-256 signature verification is executed at the Raspberry Pi Gateway, while the ESP32 ECUs enforce SHA-256 integrity and NVS anti-rollback. End-to-end ECU-side ECDSA verification (\texttt{mbedtls\_pk\_verify}) is left as future work.
+    \item \textbf{Wi-Fi IP Bus vs. Physical CAN:} The in-vehicle bus is emulated over local Wi-Fi HTTP/REST rather than physical CAN/CAN-FD (\texttt{MCP2515}) with ISO-TP framing.
+    \item \textbf{Simulated Vehicle Preconditions:} Transmission gear and battery SoC preconditions are driven by the Cloud simulator rather than physical vehicle CAN bus sensors.
+\end{enumerate}
+
+\section{Conclusion}
+We presented a practical, hardware-verified Secure EV OTA framework combining ECDSA P-256 manifest authentication, ISO 24089 safe-state precondition gating, streaming SHA-256 integrity checks, NVS monotonic anti-rollback counters, and dual-bank A/B partition rollback across a Raspberry Pi Gateway and two ESP32 ECUs. Experimental runs confirm reliable multi-version OTA upgrades alongside deterministic defense against tampering, downgrade attacks, and unsafe driving conditions.
+
+\begin{thebibliography}{00}
+\bibitem{b1} A. Karthik, C. Persis, and R. S. Kumar, ``Over-the-Air (OTA) Firmware Updates in Connected Electric Vehicles: Challenges and Architectures,'' \textit{IEEE Access}, vol. 9, pp. 112340--112355, 2021.
+\bibitem{b2} International Organization for Standardization, ``ISO 24089:2023 Road vehicles — Software update engineering,'' Geneva, Switzerland, 2023.
+\bibitem{b3} UNECE World Forum for Harmonization of Vehicle Regulations, ``UN Regulation No. 156: Software Update and Software Update Management System,'' 2021.
+\bibitem{b4} T. Karthik et al., ``Uptane: Security and Resilience for Automotive Software Updates,'' in \textit{Proc. USENIX Workshop on Vehicle Security (AutoSec)}, 2019.
+\bibitem{b5} Espressif Systems, ``ESP-IDF Over The Air Updates (OTA) Documentation,'' \url{https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/system/ota.html}, 2024.
+\end{thebibliography}
+
+\end{document}

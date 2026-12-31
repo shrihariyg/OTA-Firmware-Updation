@@ -118,3 +118,4 @@ chmod +x start.sh
 - **Resetting the ESP32 NVS Anti-Rollback Counter:** In Arduino IDE, set **Tools → Erase All Flash Before Sketch Upload → Enabled**, upload `v1.0.0` once to reset `sec_counter` to `1`, then switch it back to **Disabled**.
 - **Gateway Cannot Reach Cloud:** Verify Windows Firewall allows inbound TCP on port `8000` and that `start.sh` was launched with the PC's current LAN/hotspot IP.
 - **ECUs Cannot Reach Gateway:** Confirm `GATEWAY_HOST` in `config.h` matches the Raspberry Pi's IP (`192.168.137.200` by default) and both are on the same 2.4 GHz Wi-Fi network.
+

@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
 $cli = "G:\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe"
 $fqbn = "esp32:esp32:esp32:PartitionScheme=min_spiffs"
-$outDir = Join-Path $PSScriptRoot "compiled_firmwares"
+$outDir = Join-Path $Root "artifacts\compiled_firmwares"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
 function Build-Variants($sketchDir, $prefix) {
@@ -37,9 +38,8 @@ function Build-Variants($sketchDir, $prefix) {
   Set-Content -Path $cfgPath -Value $v1 -NoNewline
 }
 
-Build-Variants (Join-Path $PSScriptRoot "esp32_bms_gyro") "BMS_01"
-Build-Variants (Join-Path $PSScriptRoot "esp32_dash_13") "INV_01"
+Build-Variants (Join-Path $Root "src\esp32_bms_gyro") "BMS_01"
+Build-Variants (Join-Path $Root "src\esp32_dash_13") "INV_01"
 
 Write-Host "`nAll 6 firmwares ready in $outDir" -ForegroundColor Yellow
 Get-ChildItem $outDir | Select-Object Name, Length
-

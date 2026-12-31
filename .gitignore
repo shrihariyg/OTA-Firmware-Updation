@@ -5,27 +5,26 @@ __pycache__/
 *$py.class
 
 # Cloud Runtime & Keys (never commit private keys or runtime DB)
-cloud_server/keys/
-cloud_server/storage/
+src/cloud_server/keys/
+src/cloud_server/storage/
 
 # Gateway Runtime Staging
-rpi_gateway/staging/
+src/rpi_gateway/staging/
 
-# ESP32 Build Artifacts & Compiled Binaries
-esp32_bms_gyro/build/
-esp32_dash_13/build/
-compiled_firmwares/*.bin
+# ESP32 Build Artifacts
+src/esp32_bms_gyro/build/
+src/esp32_dash_13/build/
 
-# Reports, Presentations, Papers & Archives (non-code deliverables)
+# Papers, Reports, Presentations & Binary Artifacts
 papers/
+artifacts/
 *.pdf
 *.docx
 *.pptx
 *.zip
 *.png
-ev_ota_ieee_paper.*
+~$*
 
 # OS / Editor
 .DS_Store
 Thumbs.db
-

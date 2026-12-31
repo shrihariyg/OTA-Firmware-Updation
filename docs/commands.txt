@@ -1,0 +1,19 @@
+Run any of the three commands from g:\Python\eMOB in PowerShell:
+
+1. Complete Simulation (No Hardware, No Digital Twin):
+
+.\scripts\start_sim_no_hw.ps1
+
+Starts the Cloud Server (:8000), PC-hosted Gateway (:8080), and virtual BMS_01/INV_01 ECUs (src\sim\sim_ecus.py with SHA-256, NVS anti-rollback, A/B slot flip, and 5s self-test/rollback), then opens http://127.0.0.1:8000.
+
+2. All Hardware Involved (PC Cloud + Physical Raspberry Pi + Physical ESP32s):
+
+.\scripts\start_all_hw.ps1
+
+Starts the Cloud Server (0.0.0.0:8000), prints the exact ssh pi@192.168.137.200 "cd ~/ota/rpi_gateway && ./start.sh http://<PC_IP>:8000" command for your Raspberry Pi, and opens http://127.0.0.1:8000.
+
+3. Raspberry Pi Simulated on PC + Physical ESP32s:
+
+.\scripts\launch_pc_gateway.ps1
+
+Starts the Cloud Server (:8000) and PC-hosted Gateway (:8080) for your physical BMS_01/INV_01 ESP32 boards, and opens http://127.0.0.1:8000.
