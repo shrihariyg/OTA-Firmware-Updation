@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EV Secure OTA Control Plane (Light Mode)</title>
+  <style>
+    :root,
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #cbd5e1;
+      --border-soft: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #0284c7;
+      --accent-hover: #0369a1;
+      --accent-soft: #e0f2fe;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --err: #b91c1c;
+      --err-bg: #fee2e2;
+      --log-bg: #f8fafc;
+      --log-info: #0369a1;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #131c31;
+      --surface-alt: #0f172a;
+      --border: #23304d;
+      --border-soft: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --ok: #22c55e;
+      --ok-bg: rgba(34, 197, 94, 0.18);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.18);
+      --err: #ef4444;
+      --err-bg: rgba(239, 68, 68, 0.18);
+      --log-bg: #090e1a;
+      --log-info: #93c5fd;
+      --shadow: none;
+    }
+
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; transition: background 0.2s, color 0.2s; }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 4px; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; }
+
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+    .dot.connected { background: var(--ok); }
+
+    .theme-btn {
+      width: auto;
+      margin: 0;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+    }
+    .theme-btn:hover { background: var(--surface-alt); }
+
+    .status-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow);
+    }
+    .stat-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+    .stat-value { font-size: 1.15rem; font-weight: 700; margin-top: 4px; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--accent); font-weight: 700; }
+
+    label { display: block; font-size: 0.84rem; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+    input, select, button {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.9rem;
+    }
+    input[type="range"] { padding: 0; accent-color: var(--accent); background: transparent; border: none; }
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 14px;
+      transition: background 0.15s;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+
+    .ecu-item {
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+      background: var(--surface-alt);
+    }
+    .ecu-header { display: flex; justify-content: space-between; align-items: center; font-weight: 700; gap: 8px; }
+    .ecu-role { font-weight: 500; font-size: 0.8rem; color: var(--muted); }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; white-space: nowrap; }
+    .badge-ok { background: var(--ok-bg); color: var(--ok); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn); }
+    .badge-err { background: var(--err-bg); color: var(--err); }
+
+    .meta { font-size: 0.83rem; color: var(--muted); margin-top: 7px; line-height: 1.55; }
+    .meta b { color: var(--text); }
+
+    .logs {
+      max-height: 300px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      background: var(--log-bg);
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-soft);
+    }
+    .log-line { margin-bottom: 5px; line-height: 1.45; }
+    .log-INFO { color: var(--log-info); }
+    .log-WARN { color: var(--warn); font-weight: 600; }
+    .log-ERROR { color: var(--err); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>Connected EV Secure OTA Control Plane</h1>
+      <div class="subtitle">Raspberry Pi Gateway + ESP32 Dual-Bank ECUs (ECDSA P-256 + SHA-256 + ISO 24089 Gating)</div>
+    </div>
+    <div class="topbar-actions">
+      <div class="pill">
+        <span id="wsDot" class="dot"></span>
+        <span id="wsLabel">Connecting...</span>
+      </div>
+      <button class="theme-btn" id="themeToggle" type="button" onclick="toggleTheme()">Dark Mode</button>
+    </div>
+  </div>
+
+  <div class="status-strip">
+    <div class="stat-box">
+      <div class="stat-label">Vehicle Gear</div>
+      <div class="stat-value" id="statGear">PARK</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">Battery SoC</div>
+      <div class="stat-value" id="statSoc">85%</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">HV Contactor</div>
+      <div class="stat-value" id="statHv">OPEN</div>
+    </div>
+    <div class="stat-box">
+      <div class="stat-label">ISO 24089 OTA Gate</div>
+      <div class="stat-value" id="statGate">SAFE (READY)</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- Virtual EV Simulator -->
+    <div class="card">
+      <h2>1. Virtual EV Precondition &amp; Attack Simulator</h2>
+      <label for="gear">Vehicle Gear (ISO 24089 Safe-State)</label>
+      <select id="gear">
+        <option value="PARK">PARK (Safe for OTA)</option>
+        <option value="DRIVE">DRIVE (Blocks OTA)</option>
+      </select>
+
+      <label for="soc">Battery SoC (%): <span id="socVal">85</span>%</label>
+      <input id="soc" type="range" min="0" max="100" value="85" oninput="document.getElementById('socVal').textContent=this.value" />
+
+      <label for="faultMode">Security / Fault Injection Mode</label>
+      <select id="faultMode">
+        <option value="none">None (Normal Signed OTA)</option>
+        <option value="tamper_bin">Tamper Binary (Flip 1 Byte -&gt; SHA/ECDSA Reject)</option>
+        <option value="downgrade">Downgrade Attack (Counter=0 -&gt; Anti-Rollback Reject)</option>
+        <option value="bad_selftest">Buggy Firmware (Boot Fails Self-Test -&gt; Auto Rollback)</option>
+      </select>
+
+      <button class="primary" type="button" onclick="saveEvState()">Apply EV Simulator State</button>
+    </div>
+
+    <!-- Firmware Release Upload -->
+    <div class="card">
+      <h2>2. Sign &amp; Publish Firmware Release</h2>
+      <form id="uploadForm" onsubmit="uploadFirmware(event)">
+        <label for="ecuId">Target ECU</label>
+        <select id="ecuId">
+          <option value="BMS_01">BMS_01 (ESP32 #1 + 0.9&quot; OLED)</option>
+          <option value="INV_01">INV_01 (ESP32 #2)</option>
+        </select>
+
+        <label for="version">Semantic Version</label>
+        <input id="version" type="text" value="2.0.0" required />
+
+        <label for="secCounter">Anti-Rollback Security Counter</label>
+        <input id="secCounter" type="number" value="2" min="1" required />
+
+        <label for="minSoc">Required Min SoC (%)</label>
+        <input id="minSoc" type="number" value="30" min="0" max="100" required />
+
+        <label for="fwFile">Compiled ESP32 Firmware (.bin)</label>
+        <input id="fwFile" type="file" accept=".bin" required />
+
+        <button class="primary" type="submit">Sign (ECDSA P-256) &amp; Publish</button>
+      </form>
+      <div id="uploadStatus" class="meta"></div>
+    </div>
+
+    <!-- Connected ECUs -->
+    <div class="card">
+      <h2>3. Live Vehicle &amp; ECU Fleet Status</h2>
+      <div id="ecuList"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top: 16px;">
+    <h2>4. Real-Time Security &amp; OTA Audit Log</h2>
+    <div id="logBox" class="logs"></div>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const root = document.documentElement;
+      const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+      root.setAttribute("data-theme", next);
+      document.getElementById("themeToggle").textContent = next === "light" ? "Dark Mode" : "Light Mode";
+    }
+
+    function badgeClass(status) {
+      if (!status) return "badge-warn";
+      if (["ONLINE", "HEALTHY", "COMMITTED", "IDLE"].includes(status)) return "badge-ok";
+      if (status.includes("FAIL") || status.includes("ROLLBACK") || status.includes("BLOCK")) return "badge-err";
+      return "badge-warn";
+    }
+
+    let evFormDirty = false;
+    ["gear", "soc", "faultMode"].forEach(id => {
+      const el = document.getElementById(id);
+      el.addEventListener("input", () => { evFormDirty = true; });
+      el.addEventListener("change", () => { evFormDirty = true; });
+    });
+
+    function renderState(data) {
+      const ev = data.ev_state;
+      if (!evFormDirty) {
+        document.getElementById("gear").value = ev.gear;
+        document.getElementById("soc").value = ev.soc;
+        document.getElementById("socVal").textContent = ev.soc;
+        document.getElementById("faultMode").value = ev.fault_mode;
+      }
+
+      document.getElementById("statGear").textContent = ev.gear;
+      document.getElementById("statSoc").textContent = `${ev.soc}%`;
+      document.getElementById("statHv").textContent = ev.hv_contactor || (ev.gear === "PARK" ? "OPEN" : "CLOSED");
+
+      const gateEl = document.getElementById("statGate");
+      if (ev.gear !== "PARK") {
+        gateEl.textContent = "BLOCKED (DRIVING)";
+        gateEl.style.color = "var(--err)";
+      } else if (ev.soc < 30) {
+        gateEl.textContent = "BLOCKED (LOW SoC)";
+        gateEl.style.color = "var(--warn)";
+      } else {
+        gateEl.textContent = "SAFE (READY)";
+        gateEl.style.color = "var(--ok)";
+      }
+
+      const ecuList = document.getElementById("ecuList");
+      ecuList.innerHTML = "";
+      Object.values(data.ecus).forEach(ecu => {
+        const div = document.createElement("div");
+        div.className = "ecu-item";
+        div.innerHTML = `
+          <div class="ecu-header">
+            <span>${ecu.ecu_id} <span class="ecu-role">(${ecu.role || "ECU"})</span></span>
+            <span class="badge ${badgeClass(ecu.ota_state)}">${ecu.ota_state}</span>
+          </div>
+          <div class="meta">
+            Slot: <b>${ecu.slot}</b> | Version: <b>${ecu.version}</b> | Counter: <b>${ecu.security_counter}</b> | Health: <b>${ecu.health}</b>
+          </div>
+        `;
+        ecuList.appendChild(div);
+      });
+
+      const logBox = document.getElementById("logBox");
+      logBox.innerHTML = data.logs.map(l => {
+        const t = new Date(l.ts * 1000).toLocaleTimeString();
+        return `<div class="log-line log-${l.level}">[${t}] [${l.source}] ${l.message}</div>`;
+      }).join("");
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    async function saveEvState() {
+      const payload = {
+        gear: document.getElementById("gear").value,
+        soc: parseInt(document.getElementById("soc").value, 10),
+        fault_mode: document.getElementById("faultMode").value
+      };
+      const res = await fetch("/api/ev-state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        evFormDirty = false;
+      }
+    }
+
+    async function uploadFirmware(e) {
+      e.preventDefault();
+      const targetEcu = document.getElementById("ecuId").value;
+      const file = document.getElementById("fwFile").files[0];
+      if (file) {
+        const fname = file.name.toUpperCase();
+        if ((targetEcu === "BMS_01" && fname.includes("INV_01")) ||
+            (targetEcu === "INV_01" && fname.includes("BMS_01"))) {
+          document.getElementById("uploadStatus").textContent =
+            `Blocked: "${file.name}" does not match Target ECU "${targetEcu}"!`;
+          return;
+        }
+      }
+      const fd = new FormData();
+      fd.append("ecu_id", targetEcu);
+      fd.append("version", document.getElementById("version").value);
+      fd.append("security_counter", document.getElementById("secCounter").value);
+      fd.append("min_soc", document.getElementById("minSoc").value);
+      fd.append("force_bad_selftest", document.getElementById("faultMode").value === "bad_selftest");
+      fd.append("file", file);
+
+      const res = await fetch("/api/firmware/upload", { method: "POST", body: fd });
+      const data = await res.json();
+      document.getElementById("uploadStatus").textContent = res.ok
+        ? `Published release ${data.release_id} (SHA-256: ${data.manifest.sha256.slice(0, 16)}...)`
+        : `Error: ${data.detail}`;
+    }
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onopen = () => {
+        document.getElementById("wsDot").classList.add("connected");
+        document.getElementById("wsLabel").textContent = "Live WebSocket";
+      };
+      ws.onclose = () => {
+        document.getElementById("wsDot").classList.remove("connected");
+        document.getElementById("wsLabel").textContent = "Reconnecting...";
+        setTimeout(connectWs, 2000);
+      };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "state_update") renderState(msg);
+      };
+    }
+
+    fetch("/api/status").then(r => r.json()).then(renderState).catch(() => {});
+    connectWs();
+  </script>
+</body>
+</html>

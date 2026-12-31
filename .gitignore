@@ -1,0 +1,31 @@
+# Python & Virtual Environments
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Cloud Runtime & Keys (never commit private keys or runtime DB)
+cloud_server/keys/
+cloud_server/storage/
+
+# Gateway Runtime Staging
+rpi_gateway/staging/
+
+# ESP32 Build Artifacts & Compiled Binaries
+esp32_bms_gyro/build/
+esp32_dash_13/build/
+compiled_firmwares/*.bin
+
+# Reports, Presentations, Papers & Archives (non-code deliverables)
+papers/
+*.pdf
+*.docx
+*.pptx
+*.zip
+*.png
+ev_ota_ieee_paper.*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+
