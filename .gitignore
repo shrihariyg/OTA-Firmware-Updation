@@ -30,6 +30,7 @@ artifacts/
 !docs/*.pdf
 !docs/*.pptx
 !docs/*.tex
+!docs/*.jpg
 
 # OS / Editor
 .DS_Store
