@@ -15,7 +15,7 @@ src/rpi_gateway/staging/
 src/esp32_bms_gyro/build/
 src/esp32_dash_13/build/
 
-# Papers, Reports, Presentations & Binary Artifacts
+# Papers, Presentations & Binary Artifacts outside docs/
 papers/
 artifacts/
 *.pdf
@@ -24,6 +24,12 @@ artifacts/
 *.zip
 *.png
 ~$*
+
+# Track report, paper, and presentation inside docs/
+!docs/
+!docs/*.pdf
+!docs/*.pptx
+!docs/*.tex
 
 # OS / Editor
 .DS_Store
